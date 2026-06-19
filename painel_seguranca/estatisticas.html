@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Monitor EPI — Estatísticas</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;600;700&family=IBM+Plex+Mono:wght@400;500&family=DM+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+  <header class="topbar">
+    <div class="topbar-brand">
+      <span class="brand-icon">⬡</span>
+      <a href="index.html" class="brand-name">Monitor EPI</a>
+    </div>
+    <nav class="topbar-nav">
+      <a href="index.html"         class="nav-link">📡 Ao Vivo</a>
+      <a href="historico.html"     class="nav-link">🗂 Histórico</a>
+      <a href="estatisticas.html"  class="nav-link active">📊 Estatísticas</a>
+    </nav>
+    <div class="topbar-status">
+      <span class="status-dot online"></span>
+      <span class="status-label">Painel de Estatísticas</span>
+      <span class="topbar-clock" id="relogioTopo">--:--:--</span>
+    </div>
+  </header>
+
+  <div class="layout-full">
+
+    <div class="page-header">
+      <div>
+        <div class="page-title">Estatísticas</div>
+        <div class="page-subtitle">Análise de conformidade com EPIs</div>
+      </div>
+      <button class="btn btn-ghost" onclick="carregarStats()">↻ Atualizar</button>
+    </div>
+
+    <!-- KPIs -->
+    <div class="stats-dashboard" id="kpiGrid">
+      <div class="kpi-card"><div class="spinner" style="margin:auto"></div></div>
+      <div class="kpi-card"></div>
+      <div class="kpi-card"></div>
+      <div class="kpi-card"></div>
+    </div>
+
+    <!-- Gráficos -->
+    <div class="dashboard-grid">
+
+      <!-- Infrações últimos 14 dias -->
+      <div class="panel">
+        <div class="panel-title">INFRAÇÕES — ÚLTIMOS 14 DIAS</div>
+        <div class="chart-bars" id="graficoDias">
+          <div class="loading-msg"><div class="spinner"></div></div>
+        </div>
+      </div>
+
+      <!-- EPI mais descumprido -->
+      <div class="panel">
+        <div class="panel-title">EPI MAIS DESCUMPRIDO</div>
+        <ul class="ranking-list" id="rankingEpi">
+          <div class="loading-msg"><div class="spinner"></div></div>
+        </ul>
+      </div>
+
+      <!-- Ranking de funcionários -->
+      <div class="panel">
+        <div class="panel-title">FUNCIONÁRIOS COM MAIS INFRAÇÕES</div>
+        <ul class="ranking-list" id="rankingFunc">
+          <div class="loading-msg"><div class="spinner"></div></div>
+        </ul>
+      </div>
+
+      <!-- Heatmap por hora -->
+      <div class="panel">
+        <div class="panel-title">INFRAÇÕES POR HORA DO DIA</div>
+        <div class="heat-label-row" id="heatLabels"></div>
+        <div class="heatmap-grid" id="heatmapGrid">
+          <div class="loading-msg" style="grid-column:1/-1"><div class="spinner"></div></div>
+        </div>
+      </div>
+
+    </div>
+
+  </div>
+
+  <script>
+    /* ---- Relógio ---- */
+    setInterval(() => {
+      const n = new Date();
+      document.getElementById('relogioTopo').textContent =
+        [n.getHours(), n.getMinutes(), n.getSeconds()]
+          .map(v => String(v).padStart(2, '0')).join(':');
+    }, 1000);
+
+    /* ---- Cores do heatmap ---- */
+    function heatColor(valor, max) {
+      if (max === 0) return 'var(--bg-base)';
+      const t = valor / max;
+      if (t === 0)   return 'rgba(255,255,255,0.04)';
+      if (t < 0.25)  return 'rgba(255,140,0,0.2)';
+      if (t < 0.5)   return 'rgba(255,140,0,0.45)';
+      if (t < 0.75)  return 'rgba(230,57,70,0.5)';
+      return 'rgba(230,57,70,0.85)';
+    }
+
+    /* ---- Carrega e renderiza tudo ---- */
+    async function carregarStats() {
+      try {
+        const r = await fetch('stats.php');
+        const d = await r.json();
+
+        /* KPIs */
+        const tendencia = d.semana_anterior > 0
+          ? Math.round(((d.semana_atual - d.semana_anterior) / d.semana_anterior) * 100)
+          : null;
+
+        const tendenciaHtml = tendencia !== null
+          ? `<span class="${tendencia > 0 ? 'kpi-trend-up' : 'kpi-trend-down'}">
+               ${tendencia > 0 ? '▲' : '▼'} ${Math.abs(tendencia)}% vs semana anterior
+             </span>`
+          : '<span class="kpi-sub">Sem dados anteriores</span>';
+
+        document.getElementById('kpiGrid').innerHTML = `
+          <div class="kpi-card">
+            <div class="kpi-label">Total de Infrações</div>
+            <div class="kpi-value red">${d.total_deteccoes}</div>
+            <div class="kpi-sub">Todos os registros</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Esta Semana</div>
+            <div class="kpi-value amber">${d.semana_atual}</div>
+            ${tendenciaHtml}
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Semana Anterior</div>
+            <div class="kpi-value blue">${d.semana_anterior}</div>
+            <div class="kpi-sub">Últimos 7–14 dias</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Funcionários</div>
+            <div class="kpi-value green">${d.por_funcionario.length}</div>
+            <div class="kpi-sub">Com alguma infração</div>
+          </div>
+        `;
+
+        /* Gráfico de barras — últimos 14 dias */
+        const diasEl = document.getElementById('graficoDias');
+        if (d.por_dia.length === 0) {
+          diasEl.innerHTML = '<div class="loading-msg">Sem dados no período.</div>';
+        } else {
+          const maxDia = Math.max(...d.por_dia.map(x => x.total));
+          diasEl.innerHTML = d.por_dia.map(item => {
+            const pct = maxDia > 0 ? Math.round((item.total / maxDia) * 100) : 0;
+            const label = item.dia.slice(5); // MM-DD
+            return `
+              <div class="bar-wrap" title="${item.dia}: ${item.total} infração(ões)">
+                <div class="bar" style="height:${pct}%"></div>
+                <div class="bar-label">${label}</div>
+              </div>`;
+          }).join('');
+        }
+
+        /* Ranking EPI */
+        const rankEpiEl = document.getElementById('rankingEpi');
+        if (d.epi_descumprido.length === 0) {
+          rankEpiEl.innerHTML = '<div class="loading-msg">Sem dados.</div>';
+        } else {
+          const maxEpi = d.epi_descumprido[0].total_ausencias;
+          rankEpiEl.innerHTML = d.epi_descumprido.map((e, i) => {
+            const pct = Math.round((e.total_ausencias / maxEpi) * 100);
+            return `
+              <li class="ranking-item">
+                <span class="ranking-pos">${i + 1}</span>
+                <div class="ranking-info">
+                  <div class="ranking-nome">${e.descricao_epi}</div>
+                  <div class="ranking-sub">${e.nome_epi}</div>
+                </div>
+                <div class="ranking-bar-wrap">
+                  <div class="ranking-bar-bg">
+                    <div class="ranking-bar-fill" style="width:${pct}%"></div>
+                  </div>
+                  <span class="ranking-count">${e.total_ausencias}</span>
+                </div>
+              </li>`;
+          }).join('');
+        }
+
+        /* Ranking funcionários */
+        const rankFuncEl = document.getElementById('rankingFunc');
+        if (d.por_funcionario.length === 0) {
+          rankFuncEl.innerHTML = '<div class="loading-msg">Sem dados.</div>';
+        } else {
+          const maxFunc = d.por_funcionario[0].total;
+          rankFuncEl.innerHTML = d.por_funcionario.map((f, i) => {
+            const pct = Math.round((f.total / maxFunc) * 100);
+            return `
+              <li class="ranking-item">
+                <span class="ranking-pos">${i + 1}</span>
+                <div class="ranking-info">
+                  <div class="ranking-nome">${f.nome_funcionario}</div>
+                  <div class="ranking-sub">${f.cargo_funcionario}</div>
+                </div>
+                <div class="ranking-bar-wrap">
+                  <div class="ranking-bar-bg">
+                    <div class="ranking-bar-fill" style="width:${pct}%"></div>
+                  </div>
+                  <span class="ranking-count">${f.total}</span>
+                </div>
+              </li>`;
+          }).join('');
+        }
+
+        /* Heatmap por hora */
+        // Monta mapa hora → total
+        const horaMap = {};
+        for (let h = 0; h < 24; h++) horaMap[h] = 0;
+        (d.por_hora || []).forEach(item => { horaMap[item.hora] = item.total; });
+        const maxHora = Math.max(...Object.values(horaMap));
+
+        document.getElementById('heatLabels').innerHTML =
+          Array.from({length: 24}, (_, h) =>
+            `<div class="heat-hour-label">${String(h).padStart(2,'0')}</div>`
+          ).join('');
+
+        document.getElementById('heatmapGrid').innerHTML =
+          Array.from({length: 24}, (_, h) => {
+            const v = horaMap[h];
+            const cor = heatColor(v, maxHora);
+            return `<div class="heat-cell" style="background:${cor}" title="${String(h).padStart(2,'0')}h — ${v} infração(ões)"></div>`;
+          }).join('');
+
+      } catch(e) {
+        document.getElementById('kpiGrid').innerHTML =
+          '<div class="loading-msg" style="grid-column:1/-1">Erro ao carregar estatísticas.</div>';
+      }
+    }
+
+    carregarStats();
+  </script>
+</body>
+</html>

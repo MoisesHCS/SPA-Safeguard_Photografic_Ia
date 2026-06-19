@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Monitor EPI — Histórico</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;600;700&family=IBM+Plex+Mono:wght@400;500&family=DM+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+  <header class="topbar">
+    <div class="topbar-brand">
+      <span class="brand-icon">⬡</span>
+      <a href="index.html" class="brand-name">Monitor EPI</a>
+    </div>
+    <nav class="topbar-nav">
+      <a href="index.html"         class="nav-link">📡 Ao Vivo</a>
+      <a href="historico.html"     class="nav-link active">🗂 Histórico</a>
+      <a href="estatisticas.html"  class="nav-link">📊 Estatísticas</a>
+    </nav>
+    <div class="topbar-status">
+      <span class="status-dot online"></span>
+      <span class="status-label">Histórico de Infrações</span>
+      <span class="topbar-clock" id="relogioTopo">--:--:--</span>
+    </div>
+  </header>
+
+  <div class="layout-full">
+
+    <div class="page-header">
+      <div>
+        <div class="page-title">Histórico de Infrações</div>
+        <div class="page-subtitle" id="subtitulo">Carregando registros...</div>
+      </div>
+    </div>
+
+    <div class="panel">
+
+      <!-- Filtros -->
+      <div class="filtros">
+        <div class="filtro-grupo">
+          <label class="filtro-label">Funcionário</label>
+          <select class="filtro-select" id="filtroFuncionario">
+            <option value="">Todos</option>
+          </select>
+        </div>
+        <div class="filtro-grupo">
+          <label class="filtro-label">Data Início</label>
+          <input type="date" class="filtro-input" id="filtroDataIni">
+        </div>
+        <div class="filtro-grupo">
+          <label class="filtro-label">Data Fim</label>
+          <input type="date" class="filtro-input" id="filtroDataFim">
+        </div>
+        <button class="btn btn-primary" id="btnFiltrar">Filtrar</button>
+        <button class="btn btn-ghost"   id="btnLimpar">Limpar</button>
+      </div>
+
+      <!-- Cards -->
+      <div class="cards-grid" id="cardsGrid">
+        <div class="loading-msg" style="grid-column:1/-1">
+          <div class="spinner"></div> Carregando infrações...
+        </div>
+      </div>
+
+      <!-- Paginação -->
+      <div class="paginacao" id="paginacao"></div>
+
+    </div>
+
+  </div>
+
+  <!-- Modal de detalhe -->
+  <div class="modal-overlay" id="modalOverlay">
+    <div class="modal-box">
+      <div class="modal-header">
+        <span class="modal-title" id="modalTitulo">Detalhe da Infração</span>
+        <button class="modal-close" id="modalClose">✕</button>
+      </div>
+      <img class="modal-img" id="modalImg" src="" alt="Foto da infração">
+      <div class="modal-info">
+        <div class="meta-item">
+          <span class="meta-label">FUNCIONÁRIO</span>
+          <span class="meta-value" id="modalFunc">—</span>
+        </div>
+        <div class="meta-item">
+          <span class="meta-label">CARGO / SETOR</span>
+          <span class="meta-value" id="modalCargo">—</span>
+        </div>
+        <div class="meta-item">
+          <span class="meta-label">DATA / HORA</span>
+          <span class="meta-value mono" id="modalData">—</span>
+        </div>
+        <div class="meta-item" style="grid-column:1/-1">
+          <span class="meta-label">STATUS DOS EPIs</span>
+          <div class="epis-lista mt-4" id="modalEpis"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    /* ---- Relógio ---- */
+    setInterval(() => {
+      const n = new Date();
+      document.getElementById('relogioTopo').textContent =
+        [n.getHours(), n.getMinutes(), n.getSeconds()]
+          .map(v => String(v).padStart(2, '0')).join(':');
+    }, 1000);
+
+    let paginaAtual = 1;
+    const POR_PAGINA = 12;
+
+    /* ---- Carrega funcionários no select ---- */
+    async function carregarFuncionarios() {
+      try {
+        const r = await fetch('stats.php');
+        const d = await r.json();
+        const sel = document.getElementById('filtroFuncionario');
+        (d.funcionarios || []).forEach(f => {
+          const opt = document.createElement('option');
+          opt.value = f.id_funcionario;
+          opt.textContent = f.nome_funcionario;
+          sel.appendChild(opt);
+        });
+      } catch(e) {}
+    }
+
+    /* ---- Busca e renderiza registros ---- */
+    async function carregarHistorico(pagina = 1) {
+      paginaAtual = pagina;
+
+      const func    = document.getElementById('filtroFuncionario').value;
+      const dataIni = document.getElementById('filtroDataIni').value;
+      const dataFim = document.getElementById('filtroDataFim').value;
+
+      const params = new URLSearchParams({
+        pagina,
+        por_pagina: POR_PAGINA,
+        ...(func    && { funcionario: func }),
+        ...(dataIni && { data_ini: dataIni }),
+        ...(dataFim && { data_fim: dataFim }),
+      });
+
+      const grid = document.getElementById('cardsGrid');
+      grid.innerHTML = '<div class="loading-msg" style="grid-column:1/-1"><div class="spinner"></div> Carregando...</div>';
+
+      try {
+        const r = await fetch('historico.php?' + params);
+        const d = await r.json();
+
+        document.getElementById('subtitulo').textContent =
+          `${d.total} registro${d.total !== 1 ? 's' : ''} encontrado${d.total !== 1 ? 's' : ''}`;
+
+        if (d.registros.length === 0) {
+          grid.innerHTML = '<div class="loading-msg" style="grid-column:1/-1">Nenhuma infração encontrada.</div>';
+          document.getElementById('paginacao').innerHTML = '';
+          return;
+        }
+
+        grid.innerHTML = d.registros.map(reg => `
+          <div class="infracao-card" data-id="${reg.id}" onclick="abrirModal(${reg.id})">
+            <div class="infracao-thumb">
+              ${reg.imagem
+                ? `<img src="${reg.imagem}" alt="Foto #${reg.id}" onerror="this.parentElement.innerHTML='<div class=\\'no-img\\'>📷</div>'">`
+                : '<div class="no-img">📷</div>'
+              }
+              <span class="infracao-id-badge">#${reg.id}</span>
+            </div>
+            <div class="infracao-body">
+              <div class="infracao-func">${reg.funcionario}</div>
+              <div class="infracao-cargo">${reg.cargo} · ${reg.setor}</div>
+              <div class="infracao-meta">
+                <span>📅 ${reg.data}</span>
+                <span>🕐 ${reg.hora}</span>
+              </div>
+              <div class="epis-lista">
+                ${reg.epis.length === 0
+                  ? '<span class="epi-tag ausente">Sem dados de EPI</span>'
+                  : reg.epis.map(e =>
+                      `<span class="epi-tag ${e.detectado ? 'presente' : 'ausente'}">${e.detectado ? '✓' : '✗'} ${e.nome}</span>`
+                    ).join('')
+                }
+              </div>
+            </div>
+          </div>
+        `).join('');
+
+        renderizarPaginacao(d.paginas, pagina);
+
+        // Guarda dados para o modal
+        window._registros = d.registros;
+
+      } catch(e) {
+        grid.innerHTML = '<div class="loading-msg" style="grid-column:1/-1">Erro ao carregar dados.</div>';
+      }
+    }
+
+    /* ---- Paginação ---- */
+    function renderizarPaginacao(total, atual) {
+      const el = document.getElementById('paginacao');
+      if (total <= 1) { el.innerHTML = ''; return; }
+
+      let html = `<button class="pag-btn" onclick="carregarHistorico(${atual - 1})" ${atual === 1 ? 'disabled' : ''}>‹</button>`;
+
+      for (let i = 1; i <= total; i++) {
+        if (total > 7 && i > 2 && i < total - 1 && Math.abs(i - atual) > 1) {
+          if (i === 3 || i === total - 2) html += '<span style="color:var(--text-muted);padding:0 4px">…</span>';
+          continue;
+        }
+        html += `<button class="pag-btn ${i === atual ? 'active' : ''}" onclick="carregarHistorico(${i})">${i}</button>`;
+      }
+
+      html += `<button class="pag-btn" onclick="carregarHistorico(${atual + 1})" ${atual === total ? 'disabled' : ''}>›</button>`;
+      el.innerHTML = html;
+    }
+
+    /* ---- Modal ---- */
+    function abrirModal(id) {
+      const reg = (window._registros || []).find(r => r.id === id);
+      if (!reg) return;
+
+      document.getElementById('modalTitulo').textContent = `Infração #${reg.id}`;
+      document.getElementById('modalFunc').textContent   = reg.funcionario;
+      document.getElementById('modalCargo').textContent  = `${reg.cargo} · ${reg.setor}`;
+      document.getElementById('modalData').textContent   = `${reg.data} às ${reg.hora}`;
+
+      const imgEl = document.getElementById('modalImg');
+      if (reg.imagem) {
+        imgEl.src   = reg.imagem;
+        imgEl.style.display = 'block';
+      } else {
+        imgEl.style.display = 'none';
+      }
+
+      document.getElementById('modalEpis').innerHTML = reg.epis.length === 0
+        ? '<span class="epi-tag ausente">Sem dados de EPI registrados</span>'
+        : reg.epis.map(e =>
+            `<span class="epi-tag ${e.detectado ? 'presente' : 'ausente'}">${e.detectado ? '✓ ' : '✗ '}${e.nome}</span>`
+          ).join('');
+
+      document.getElementById('modalOverlay').classList.add('open');
+    }
+
+    document.getElementById('modalClose').addEventListener('click', () => {
+      document.getElementById('modalOverlay').classList.remove('open');
+    });
+
+    document.getElementById('modalOverlay').addEventListener('click', e => {
+      if (e.target === e.currentTarget)
+        document.getElementById('modalOverlay').classList.remove('open');
+    });
+
+    /* ---- Filtros ---- */
+    document.getElementById('btnFiltrar').addEventListener('click', () => carregarHistorico(1));
+
+    document.getElementById('btnLimpar').addEventListener('click', () => {
+      document.getElementById('filtroFuncionario').value = '';
+      document.getElementById('filtroDataIni').value     = '';
+      document.getElementById('filtroDataFim').value     = '';
+      carregarHistorico(1);
+    });
+
+    /* ---- Init ---- */
+    carregarFuncionarios();
+    carregarHistorico(1);
+  </script>
+</body>
+</html>
