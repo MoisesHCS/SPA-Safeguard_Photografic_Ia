@@ -49,6 +49,3 @@ O projeto foi construído dividindo as responsabilidades de forma clara e profis
 
 ### 3. Execução do Motor de IA (Python)
 1. Certifique-se de que o arquivo de pesos treinado (`best.pt`) está no caminho configurado no script.
-2. Instale as dependências necessárias utilizando o terminal:
-   ```bash
-   pip install -r requirements.txt
